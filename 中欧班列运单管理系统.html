@@ -1,0 +1,1184 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>中欧班列运单管理系统</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <!-- SheetJS js-xlsx -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#3b82f6',
+                        secondary: '#64748b',
+                        success: '#22c55e',
+                        danger: '#ef4444',
+                        warning: '#f59e0b',
+                        info: '#0ea5e9',
+                        light: '#f8fafc',
+                        dark: '#1e293b'
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .transition-bg {
+                transition: background-color 0.3s ease;
+            }
+            .shadow-card {
+                box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            }
+            .input-focus {
+                @apply focus:ring-2 focus:ring-primary focus:border-primary;
+            }
+            .btn {
+                @apply px-4 py-2 rounded-md font-medium transition-all duration-200;
+            }
+            .btn-primary {
+                @apply bg-primary text-white hover:bg-blue-600;
+            }
+            .btn-success {
+                @apply bg-success text-white hover:bg-green-600;
+            }
+            .btn-danger {
+                @apply bg-danger text-white hover:bg-red-600;
+            }
+            .btn-outline {
+                @apply border border-gray-300 hover:bg-gray-100;
+            }
+        }
+        
+        /* 自定义复选框样式 */
+        .custom-checkbox {
+            position: relative;
+            display: flex;
+            align-items: center;
+            margin-bottom: 0.5rem;
+        }
+        
+        .custom-checkbox input[type="checkbox"] {
+            position: absolute;
+            opacity: 0;
+            cursor: pointer;
+            height: 0;
+            width: 0;
+        }
+        
+        .custom-checkbox .checkmark {
+            position: relative;
+            height: 18px;
+            width: 18px;
+            background-color: #ffffff;
+            border: 2px solid #d1d5db;
+            border-radius: 4px;
+            margin-right: 0.5rem;
+            transition: all 0.2s ease;
+        }
+        
+        .custom-checkbox:hover input ~ .checkmark {
+            border-color: #3b82f6;
+        }
+        
+        .custom-checkbox input:checked ~ .checkmark {
+            background-color: #3b82f6;
+            border-color: #3b82f6;
+        }
+        
+        .custom-checkbox .checkmark:after {
+            content: "";
+            position: absolute;
+            display: none;
+        }
+        
+        .custom-checkbox input:checked ~ .checkmark:after {
+            display: block;
+        }
+        
+        .custom-checkbox .checkmark:after {
+            left: 5px;
+            top: 1px;
+            width: 5px;
+            height: 10px;
+            border: solid white;
+            border-width: 0 2px 2px 0;
+            transform: rotate(45deg);
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <div class="container mx-auto px-4 py-8">
+        <header class="mb-4 flex items-center">
+            <h1 class="text-3xl font-bold text-gray-800">中欧班列运单管理系统</h1>
+        </header>
+        
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <!-- 左侧：表格上传和管理区域 -->
+            <div class="lg:col-span-2 bg-white rounded-lg shadow-card p-6 h-full">
+                <div class="mb-4">
+                    <div class="flex items-center gap-3 mb-2">
+                        <h2 class="text-lg font-semibold text-gray-800">装车清单上传</h2>
+                        <div class="flex items-center gap-3" id="drop-area">
+                            <input type="file" id="file-input" accept=".xlsx, .xls, .csv" class="hidden">
+                            <button type="button" id="browse-btn" class="btn btn-outline text-sm px-3 py-1">浏览文件</button>
+                            <div id="file-name-display" class="hidden">
+                                <span class="text-sm text-gray-600">已选择: </span>
+                                <span id="selected-file-name" class="text-sm font-medium text-gray-800"></span>
+                                <button type="button" id="remove-file" class="ml-1 text-sm text-red-500 hover:text-red-700">
+                                    <i class="fa fa-times"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="mb-6">
+                    <div class="flex justify-between items-center mb-4">
+                        <h2 class="text-xl font-semibold text-gray-800" id="table-title">箱号管理</h2>
+                        <button type="button" id="add-row-btn" class="btn btn-primary">
+                            <i class="fa fa-plus mr-1"></i> 手动添加箱号
+                        </button>
+                    </div>
+                    
+                    <div class="flex flex-col flex-1 max-h-[620px]">
+                        <!-- 固定表头 -->
+                        <table class="min-w-full divide-y divide-gray-200 bg-white sticky top-0 z-10" id="container-table-header">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">序号</th>
+                                    <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">箱号</th>
+                                    <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" id="status-header">
+                                        <div class="flex items-center gap-1">
+                                            状态
+                                            <div class="flex flex-col">
+                                                <i class="fa fa-caret-up text-xs text-gray-400 hover:text-gray-600" id="sort-asc"></i>
+                                                <i class="fa fa-caret-down text-xs text-gray-400 hover:text-gray-600" id="sort-desc"></i>
+                                            </div>
+                                        </div>
+                                    </th>
+                                    <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">操作</th>
+                                </tr>
+                            </thead>
+                        </table>
+                        
+                        <!-- 可滚动表体 -->
+                        <div class="overflow-x-auto overflow-y-auto flex-1 max-h-[598px]">
+                            <table class="min-w-full divide-y divide-gray-200" id="container-table">
+                                <tbody class="bg-white divide-y divide-gray-200" id="table-body">
+                                    <!-- 表格内容将通过JavaScript动态生成 -->
+                                    <tr>
+                                        <td colspan="4" class="px-6 py-4 text-center text-gray-500">请上传表格或添加箱号</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 右侧：快速操作面板 -->
+            <div class="bg-white rounded-lg shadow-card p-6">
+                <h2 class="text-xl font-semibold text-gray-800 mb-6">快速操作</h2>
+                
+                <div class="mb-6">
+                    <label for="container-input" class="block text-sm font-medium text-gray-700 mb-1">输入箱号</label>
+                    <div class="flex">
+                        <input type="text" id="container-input" class="flex-1 px-3 py-2 border border-gray-300 rounded-l-md input-focus" placeholder="例如: ABC1234567">
+                        <button type="button" id="submit-btn" class="btn btn-primary rounded-l-none">
+                            <i class="fa fa-check mr-1"></i> 提交
+                        </button>
+                    </div>
+                    <p class="text-xs text-gray-500 mt-1">输入箱号后点击提交，系统将自动匹配并更新状态</p>
+                </div>
+                
+                <div class="flex flex-col items-center">
+                    <div class="w-20 h-20 rounded-md bg-white border-2 border-gray-300 transition-bg mb-4" id="status-indicator"></div>
+                    <p class="text-sm font-medium text-gray-700" id="status-text">等待输入</p>
+                </div>
+                
+                <div class="mt-8">
+                    <h3 class="text-lg font-medium text-gray-800 mb-3">状态统计</h3>
+                    <div class="grid grid-cols-3 gap-4 mb-4">
+                        <div class="bg-blue-50 p-4 rounded-lg text-center">
+                            <div class="text-2xl font-bold text-blue-600" id="total-count">0</div>
+                            <div class="text-sm text-blue-800">总箱数</div>
+                        </div>
+                        <div class="bg-green-50 p-4 rounded-lg text-center">
+                            <div class="text-2xl font-bold text-green-600" id="delivered-count">0</div>
+                            <div class="text-sm text-green-800">已交箱数</div>
+                        </div>
+                        <div class="bg-yellow-50 p-4 rounded-lg text-center">
+                            <div class="text-2xl font-bold text-yellow-600" id="not-delivered-count">0</div>
+                            <div class="text-sm text-yellow-800">未交箱数</div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="mt-8">
+                    <h3 class="text-lg font-medium text-gray-800 mb-3">操作记录</h3>
+                    <div class="max-h-60 overflow-y-auto border border-gray-200 rounded-md p-3" id="log-container">
+                        <div class="text-xs text-gray-500 italic">操作记录将显示在这里...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 添加/编辑箱号的模态框 -->
+    <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden" id="modal">
+        <div class="bg-white rounded-lg shadow-lg p-6 w-full max-w-md">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-lg font-semibold text-gray-800" id="modal-title">添加箱号</h3>
+                <button type="button" id="close-modal" class="text-gray-400 hover:text-gray-600">
+                    <i class="fa fa-times"></i>
+                </button>
+            </div>
+            
+            <div class="mb-4">
+                <label for="modal-container-number" class="block text-sm font-medium text-gray-700 mb-1">箱号</label>
+                <input type="text" id="modal-container-number" class="w-full px-3 py-2 border border-gray-300 rounded-md input-focus" placeholder="输入箱号">
+            </div>
+            
+            <div class="mb-4">
+                <label for="modal-status" class="block text-sm font-medium text-gray-700 mb-1">状态</label>
+                <select id="modal-status" class="w-full px-3 py-2 border border-gray-300 rounded-md input-focus">
+                    <option value="未交">未交</option>
+                    <option value="已交">已交</option>
+                </select>
+            </div>
+            
+            <div class="flex justify-end">
+                <button type="button" id="cancel-modal" class="btn btn-outline mr-2">取消</button>
+                <button type="button" id="save-modal" class="btn btn-primary">保存</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 自定义确认框 -->
+    <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden" id="confirm-modal">
+        <div class="bg-white rounded-lg shadow-lg p-6 w-full max-w-md">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-lg font-semibold text-gray-800">请选择箱号并更新状态</h3>
+                <button type="button" id="close-confirm-modal" class="text-gray-400 hover:text-gray-600">
+                    <i class="fa fa-times"></i>
+                </button>
+            </div>
+            
+            <div class="mb-6">
+                <p class="text-gray-700" id="confirm-message"></p>
+                <div class="mt-4 hidden" id="confirm-checkbox-container">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">请选择箱号:</label>
+                    <div id="confirm-checkbox-list"></div>
+                </div>
+            </div>
+            
+            <div class="flex justify-end">
+                <button type="button" id="cancel-confirm" class="btn btn-outline mr-2">取消</button>
+                <button type="button" id="confirm-action" class="btn btn-primary">确认</button>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        // 全局变量
+        let containerData = []; // 存储箱号数据
+        let editingIndex = -1; // 当前编辑的行索引
+        let currentSort = { field: null, direction: 'asc' }; // 当前排序状态
+        
+        // DOM 元素
+        const dropArea = document.getElementById('drop-area');
+        const fileInput = document.getElementById('file-input');
+        const browseBtn = document.getElementById('browse-btn');
+        const tableBody = document.getElementById('table-body');
+        const addRowBtn = document.getElementById('add-row-btn');
+        const containerInput = document.getElementById('container-input');
+        const submitBtn = document.getElementById('submit-btn');
+        const statusIndicator = document.getElementById('status-indicator');
+        const statusText = document.getElementById('status-text');
+        const logContainer = document.getElementById('log-container');
+        const modal = document.getElementById('modal');
+        const modalTitle = document.getElementById('modal-title');
+        const closeModal = document.getElementById('close-modal');
+        const cancelModal = document.getElementById('cancel-modal');
+        const saveModal = document.getElementById('save-modal');
+        const modalContainerNumber = document.getElementById('modal-container-number');
+        const modalStatus = document.getElementById('modal-status');
+        const fileNameDisplay = document.getElementById('file-name-display');
+        const selectedFileName = document.getElementById('selected-file-name');
+        const removeFileBtn = document.getElementById('remove-file');
+        const tableTitle = document.getElementById('table-title');
+        // 确认框元素
+        const confirmModal = document.getElementById('confirm-modal');
+        const closeConfirmModal = document.getElementById('close-confirm-modal');
+        const cancelConfirm = document.getElementById('cancel-confirm');
+        const confirmAction = document.getElementById('confirm-action');
+        const confirmMessage = document.getElementById('confirm-message');
+        
+        // 初始化
+        function init() {
+            // 清空本地存储的数据
+            localStorage.removeItem('containerData');
+            containerData = [];
+            
+            // 设置事件监听器
+            setupEventListeners();
+            
+            // 渲染空表格
+            renderTable();
+            
+            // 更新统计信息
+            updateStatistics();
+            
+            // 添加日志
+            addLog('页面已初始化，表格内容已清空');
+        }
+        
+        // 排序函数
+        function sortData(field, direction) {
+            currentSort.field = field;
+            currentSort.direction = direction;
+            
+            containerData.sort((a, b) => {
+                let aVal = a[field];
+                let bVal = b[field];
+                
+                if (field === 'status') {
+                    // 状态排序：已交在前，未交在后
+                    if (direction === 'asc') {
+                        return aVal === '已交' ? -1 : 1;
+                    } else {
+                        return aVal === '已交' ? 1 : -1;
+                    }
+                } else {
+                    // 其他字段按字母顺序排序
+                    if (direction === 'asc') {
+                        return aVal.localeCompare(bVal);
+                    } else {
+                        return bVal.localeCompare(aVal);
+                    }
+                }
+            });
+            
+            renderTable();
+            updateSortIndicators();
+        }
+        
+        // 更新排序指示器
+        function updateSortIndicators() {
+            const sortAsc = document.getElementById('sort-asc');
+            const sortDesc = document.getElementById('sort-desc');
+            
+            if (currentSort.field === 'status') {
+                if (currentSort.direction === 'asc') {
+                    sortAsc.classList.remove('text-gray-400');
+                    sortAsc.classList.add('text-blue-600');
+                    sortDesc.classList.remove('text-blue-600');
+                    sortDesc.classList.add('text-gray-400');
+                } else {
+                    sortDesc.classList.remove('text-gray-400');
+                    sortDesc.classList.add('text-blue-600');
+                    sortAsc.classList.remove('text-blue-600');
+                    sortAsc.classList.add('text-gray-400');
+                }
+            } else {
+                sortAsc.classList.remove('text-blue-600');
+                sortAsc.classList.add('text-gray-400');
+                sortDesc.classList.remove('text-blue-600');
+                sortDesc.classList.add('text-gray-400');
+            }
+        }
+        
+        // 设置事件监听器
+        function setupEventListeners() {
+            // 文件上传相关
+            browseBtn.addEventListener('click', () => fileInput.click());
+            fileInput.addEventListener('change', handleFileUpload);
+            
+            // 拖放功能
+            dropArea.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                dropArea.classList.add('border-primary');
+            });
+            
+            dropArea.addEventListener('dragleave', () => {
+                dropArea.classList.remove('border-primary');
+            });
+            
+            dropArea.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dropArea.classList.remove('border-primary');
+                
+                if (e.dataTransfer.files.length) {
+                    fileInput.files = e.dataTransfer.files;
+                    handleFileUpload(e);
+                }
+            });
+            
+            // 添加行按钮
+            addRowBtn.addEventListener('click', () => openModal());
+            
+            // 提交按钮
+            submitBtn.addEventListener('click', handleContainerSubmit);
+            
+            // 输入框回车提交
+            containerInput.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') {
+                    handleContainerSubmit();
+                }
+            });
+            
+            // 模态框相关
+            closeModal.addEventListener('click', closeModalDialog);
+            cancelModal.addEventListener('click', closeModalDialog);
+            saveModal.addEventListener('click', saveModalData);
+            
+            // 确认框相关
+            closeConfirmModal.addEventListener('click', closeConfirmModalDialog);
+            cancelConfirm.addEventListener('click', closeConfirmModalDialog);
+            confirmAction.addEventListener('click', confirmActionHandler);
+            
+            // 移除文件按钮
+        removeFileBtn.addEventListener('click', () => {
+            fileInput.value = '';
+            fileNameDisplay.classList.add('hidden');
+            selectedFileName.textContent = '';
+            // 恢复表格标题为默认标题
+            tableTitle.textContent = '箱号管理';
+        });
+            
+            // 排序事件监听器
+            document.getElementById('sort-asc').addEventListener('click', (e) => {
+                e.stopPropagation();
+                sortData('status', 'asc');
+            });
+            
+            document.getElementById('sort-desc').addEventListener('click', (e) => {
+                e.stopPropagation();
+                sortData('status', 'desc');
+            });
+            
+            document.getElementById('status-header').addEventListener('click', () => {
+                // 切换排序方向
+                const newDirection = currentSort.field === 'status' && currentSort.direction === 'asc' ? 'desc' : 'asc';
+                sortData('status', newDirection);
+            });
+        }
+        
+        // 处理文件上传
+        function handleFileUpload(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            
+            // 显示文件名
+            selectedFileName.textContent = file.name;
+            fileNameDisplay.classList.remove('hidden');
+            
+            // 更新表格标题为文件名（去掉扩展名）
+            const fileNameWithoutExt = file.name.replace(/\.[^/.]+$/, '');
+            tableTitle.textContent = fileNameWithoutExt;
+            
+            const reader = new FileReader();
+            
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    
+                    // 获取第一个工作表
+                    const firstSheetName = workbook.SheetNames[0];
+                    const worksheet = workbook.Sheets[firstSheetName];
+                    
+                    // 转换为JSON，跳过第一行（标题行）
+                    const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+                    
+                    // 处理数据，从第3行开始（跳过前两行）
+                    processImportedData(jsonData.slice(2));
+                    
+                    // 显示成功消息
+                    addLog(`成功导入 ${containerData.length} 车`);
+                } catch (error) {
+                    console.error('Error processing file:', error);
+                    addLog('文件处理失败，请检查文件格式', 'error');
+                }
+            };
+            
+            reader.readAsArrayBuffer(file);
+        }
+        
+        // 处理导入的数据
+        function processImportedData(jsonData) {
+            if (!jsonData || jsonData.length === 0) {
+                addLog('导入的文件没有数据', 'warning');
+                return;
+            }
+            
+            // 清空现有数据
+            containerData = [];
+            
+            // 提取箱号数据（使用第3列）
+            const newContainers = jsonData
+                .map(row => ({
+                    number: row[2]?.toString().trim() || '',
+                    status: '未交'
+                }))
+                .filter(item => item.number); // 过滤掉空箱号
+            
+            // 直接添加新数据（不需要检查重复，因为已清空）
+            containerData = [...newContainers];
+            
+            // 保存到本地存储
+            saveDataToLocalStorage();
+            
+            // 重新渲染表格
+            renderTable();
+            
+            addLog(`已清空原有数据，导入 ${containerData.length} 车`);
+        }
+        
+        // 渲染表格
+        function renderTable() {
+            if (containerData.length === 0) {
+                tableBody.innerHTML = `
+                    <tr>
+                        <td colspan="4" class="px-6 py-4 text-center text-gray-500">请上传表格或添加箱号</td>
+                    </tr>
+                `;
+                return;
+            }
+            
+            tableBody.innerHTML = containerData.map((item, index) => {
+                // 检查箱号是否包含斜杠分隔的多个箱号
+                const containerNumbers = item.number.split('/');
+                const statuses = item.status.split('/');
+                
+                // 确保状态数量与箱号数量一致
+                while (statuses.length < containerNumbers.length) {
+                    statuses.push(statuses.length > 0 ? statuses[0] : '未交');
+                }
+                
+                // 生成箱号显示内容
+                let containerContent = '';
+                if (containerNumbers.length > 1) {
+                    containerContent = `
+                        <div class="flex flex-col space-y-1">
+                            ${containerNumbers.map((num, i) => `
+                                <div class="text-sm font-medium text-gray-900">${num.trim()}</div>
+                            `).join('')}
+                        </div>
+                    `;
+                } else {
+                    containerContent = `<div class="text-sm font-medium text-gray-900">${item.number}</div>`;
+                }
+                
+                // 生成状态显示内容
+                let statusContent = '';
+                if (containerNumbers.length > 1) {
+                    statusContent = `
+                        <div class="flex flex-col space-y-1">
+                            ${containerNumbers.map((num, i) => {
+                                const status = statuses[i] || '未交';
+                                return `
+                                    <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${
+                                        status === '已交' 
+                                            ? 'bg-green-100 text-green-800' 
+                                            : 'bg-yellow-100 text-yellow-800'
+                                    }">
+                                        ${status}
+                                    </span>
+                                `;
+                            }).join('')}
+                        </div>
+                    `;
+                } else {
+                    statusContent = `
+                        <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${
+                            item.status === '已交' 
+                                ? 'bg-green-100 text-green-800' 
+                                : 'bg-yellow-100 text-yellow-800'
+                        }">
+                            ${item.status}
+                        </span>
+                    `;
+                }
+                
+                return `
+                    <tr>
+                        <td class="px-6 py-4 whitespace-nowrap">
+                            <div class="text-sm font-medium text-gray-900">${index + 1}</div>
+                        </td>
+                        <td class="px-6 py-4 whitespace-nowrap">
+                            ${containerContent}
+                        </td>
+                        <td class="px-6 py-4 whitespace-nowrap">
+                            ${statusContent}
+                        </td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                            <button type="button" class="text-primary hover:text-blue-800 mr-3 edit-btn" data-index="${index}">
+                                <i class="fa fa-pencil"></i> 编辑
+                            </button>
+                            <button type="button" class="text-danger hover:text-red-800 delete-btn" data-index="${index}">
+                                <i class="fa fa-trash"></i> 删除
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+            
+            // 添加编辑和删除按钮的事件监听器
+            document.querySelectorAll('.edit-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const index = parseInt(btn.dataset.index);
+                    editRow(index);
+                });
+            });
+            
+            document.querySelectorAll('.delete-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const index = parseInt(btn.dataset.index);
+                    deleteRow(index);
+                });
+            });
+            
+            // 更新统计信息
+            updateStatistics();
+        }
+        
+        // 打开模态框
+        function openModal(index = -1) {
+            editingIndex = index;
+            
+            if (index === -1) {
+                // 添加新行
+                modalTitle.textContent = '添加箱号';
+                modalContainerNumber.value = '';
+                modalStatus.value = '未交';
+            } else {
+                // 编辑现有行
+                modalTitle.textContent = '编辑箱号';
+                const item = containerData[index];
+                modalContainerNumber.value = item.number;
+                modalStatus.value = item.status;
+            }
+            
+            modal.classList.remove('hidden');
+            modalContainerNumber.focus();
+        }
+        
+        // 关闭模态框
+        function closeModalDialog() {
+            modal.classList.add('hidden');
+            editingIndex = -1;
+        }
+        
+        // 打开确认框
+        function openConfirmModal(message, matchedItems, callback) {
+            confirmMessage.textContent = message;
+            
+            // 如果有匹配项，显示复选框列表
+            if (matchedItems && matchedItems.length >= 1) {
+                const checkboxContainer = document.getElementById('confirm-checkbox-container');
+                const checkboxList = document.getElementById('confirm-checkbox-list');
+                
+                // 清空之前的复选框
+                checkboxList.innerHTML = '';
+                
+                // 添加复选框或提示信息
+                matchedItems.forEach((item, index) => {
+                    // 检查是否是多个箱号的情况
+                    const containerNumbers = item.number.split('/');
+                    const statuses = item.status.split('/');
+                    
+                    if (containerNumbers.length > 1) {
+                        // 对于多箱号行，为每个箱号创建单独的复选框或提示信息
+                        containerNumbers.forEach((num, numIndex) => {
+                            // 确保状态数量与箱号数量一致
+                            while (statuses.length < containerNumbers.length) {
+                                statuses.push('未交');
+                            }
+                            
+                            // 检查箱号状态
+                            const status = statuses[numIndex] || '未交';
+                            
+                            if (status === '已交') {
+                                // 状态为"已交"，显示提示信息
+                                const infoDiv = document.createElement('div');
+                                infoDiv.className = 'text-sm text-gray-600 ml-4';
+                                infoDiv.textContent = `${index + 1}.${numIndex + 1} ${num} (运单已交)`;
+                                checkboxList.appendChild(infoDiv);
+                            } else {
+                                // 状态为"未交"，显示复选框
+                                const label = document.createElement('label');
+                                label.className = 'custom-checkbox ml-4';
+                                
+                                const checkbox = document.createElement('input');
+                                checkbox.type = 'checkbox';
+                                checkbox.id = `confirm-checkbox-${index}-${numIndex}`;
+                                checkbox.value = `${index}-${numIndex}`;
+                                checkbox.dataset.itemIndex = index;
+                                checkbox.dataset.containerIndex = numIndex;
+                                
+                                const checkmark = document.createElement('span');
+                                checkmark.className = 'checkmark';
+                                
+                                const text = document.createElement('span');
+                                text.textContent = `${index + 1}.${numIndex + 1} ${num}`;
+                                text.className = 'text-sm text-gray-700';
+                                
+                                label.appendChild(checkbox);
+                                label.appendChild(checkmark);
+                                label.appendChild(text);
+                                checkboxList.appendChild(label);
+                            }
+                        });
+                    } else {
+                        // 单个箱号的情况
+                        const status = item.status || '未交';
+                        
+                        if (status === '已交') {
+                            // 状态为"已交"，显示提示信息
+                            const infoDiv = document.createElement('div');
+                            infoDiv.className = 'text-sm text-gray-600';
+                            infoDiv.textContent = `${index + 1}. ${item.number} (运单已交)`;
+                            checkboxList.appendChild(infoDiv);
+                        } else {
+                            // 状态为"未交"，显示复选框
+                            const label = document.createElement('label');
+                            label.className = 'custom-checkbox';
+                            
+                            const checkbox = document.createElement('input');
+                            checkbox.type = 'checkbox';
+                            checkbox.id = `confirm-checkbox-${index}`;
+                            checkbox.value = index;
+                            checkbox.dataset.itemIndex = index;
+                            
+                            // 如果只有一个匹配项，自动勾选
+                            if (matchedItems.length === 1) {
+                                checkbox.checked = true;
+                            }
+                            
+                            const checkmark = document.createElement('span');
+                            checkmark.className = 'checkmark';
+                            
+                            const text = document.createElement('span');
+                            text.textContent = `${index + 1}. ${item.number}`;
+                            text.className = 'text-sm text-gray-700';
+                            
+                            label.appendChild(checkbox);
+                            label.appendChild(checkmark);
+                            label.appendChild(text);
+                            checkboxList.appendChild(label);
+                        }
+                    }
+                });
+                
+                // 显示复选框列表
+                checkboxContainer.classList.remove('hidden');
+            } else {
+                // 隐藏复选框列表
+                document.getElementById('confirm-checkbox-container').classList.add('hidden');
+            }
+            
+            confirmModal.classList.remove('hidden');
+            // 保存回调函数和匹配项，以便在确认时调用
+            window.confirmCallback = callback;
+            window.matchedItems = matchedItems;
+        }
+        
+        // 关闭确认框
+        function closeConfirmModalDialog() {
+            confirmModal.classList.add('hidden');
+            window.confirmCallback = null;
+        }
+        
+        // 确认操作处理函数
+        function confirmActionHandler() {
+            // 获取选中的复选框
+            const checkboxes = document.querySelectorAll('#confirm-checkbox-list input[type="checkbox"]');
+            const selectedIndexes = Array.from(checkboxes)
+                .filter(checkbox => checkbox.checked)
+                .map(checkbox => {
+                    // 检查是否是多箱号复选框
+                    if (checkbox.dataset.containerIndex !== undefined) {
+                        // 返回对象包含项目索引和箱号索引
+                        return {
+                            itemIndex: parseInt(checkbox.dataset.itemIndex),
+                            containerIndex: parseInt(checkbox.dataset.containerIndex)
+                        };
+                    } else {
+                        // 返回项目索引
+                        return parseInt(checkbox.dataset.itemIndex);
+                    }
+                });
+            
+            // 如果没有选中任何箱号，更新状态提示
+            if (selectedIndexes.length === 0 && window.matchedItems && window.matchedItems.length > 0) {
+                statusIndicator.classList.remove('bg-green-500', 'bg-red-500');
+                statusIndicator.classList.add('bg-yellow-500');
+                statusText.textContent = '未选择箱号';
+                statusText.classList.remove('text-green-600', 'text-red-600');
+                statusText.classList.add('text-yellow-600');
+                
+                // 3秒后重置状态指示器
+                setTimeout(() => {
+                    statusIndicator.classList.remove('bg-green-500', 'bg-red-500', 'bg-yellow-500');
+                    statusText.textContent = '等待输入';
+                    statusText.classList.remove('text-green-600', 'text-red-600', 'text-yellow-600');
+                }, 3000);
+                
+                // 关闭确认框
+                closeConfirmModalDialog();
+            } else {
+                // 如果有回调函数，则执行它
+                if (window.confirmCallback && typeof window.confirmCallback === 'function') {
+                    // 保存回调函数引用
+                    const callback = window.confirmCallback;
+                    // 关闭确认框
+                    closeConfirmModalDialog();
+                    // 执行回调函数，传递选中的索引
+                    callback(selectedIndexes);
+                } else {
+                    // 直接关闭确认框
+                    closeConfirmModalDialog();
+                }
+            }
+        }
+        
+        // 保存模态框数据
+        function saveModalData() {
+            const number = modalContainerNumber.value.trim();
+            
+            if (!number) {
+                alert('请输入箱号');
+                return;
+            }
+            
+            // 检查重复（编辑时除外）
+            if (editingIndex === -1 && containerData.some(item => item.number === number)) {
+                alert('该箱号已存在');
+                return;
+            }
+            
+            if (editingIndex === -1) {
+                // 添加新行
+                containerData.push({
+                    number,
+                    status: modalStatus.value
+                });
+                addLog(`添加箱号: ${number}`);
+            } else {
+                // 编辑现有行
+                const oldNumber = containerData[editingIndex].number;
+                containerData[editingIndex] = {
+                    number,
+                    status: modalStatus.value
+                };
+                addLog(`更新箱号: ${oldNumber} -> ${number}`);
+            }
+            
+            // 保存到本地存储
+            saveDataToLocalStorage();
+            
+            // 重新渲染表格
+            renderTable();
+            
+            // 关闭模态框
+            closeModalDialog();
+        }
+        
+        // 编辑行
+        function editRow(index) {
+            openModal(index);
+        }
+        
+        // 删除行
+        function deleteRow(index) {
+            openConfirmModal(`确定要删除箱号 "${containerData[index].number}" 吗？`, function() {
+                const deletedNumber = containerData[index].number;
+                containerData.splice(index, 1);
+                
+                // 保存到本地存储
+                saveDataToLocalStorage();
+                
+                // 重新渲染表格
+                renderTable();
+                
+                // 添加日志
+                addLog(`删除箱号: ${deletedNumber}`);
+            });
+        }
+        
+        // 处理箱号提交
+        function handleContainerSubmit() {
+            const inputNumber = containerInput.value.trim();
+            
+            if (!inputNumber) {
+                openConfirmModal('请输入箱号', null);
+                return;
+            }
+            
+            // 查找模糊匹配的箱号
+            const matchedItems = containerData.filter(item => item.number.includes(inputNumber));
+            
+            if (matchedItems.length >= 1) {
+                // 匹配到一个或多个箱号，都需要用户确认
+                let message = "";
+                if (matchedItems.length === 1) {
+                    // 检查是否是多个箱号的情况
+                    const containerNumbers = matchedItems[0].number.split('/');
+                    if (containerNumbers.length > 1) {
+                        message = `找到匹配的箱号行，包含以下箱号:\n${containerNumbers.map((num, i) => `${i+1}. ${num}`).join('\n')}\n请选择要更新的箱号并确认操作：`;
+                    } else {
+                        message = `找到匹配的箱号:\n1. ${matchedItems[0].number}`;
+                    }
+                } else {
+                    message = `找到多个匹配的箱号:\n${matchedItems.map((item, i) => `${i+1}. ${item.number}`).join('\n')}\n请选择要更新的箱号并确认操作：`;
+                }
+                
+                // 使用自定义确认框，传递匹配项
+                openConfirmModal(message, matchedItems, function(selectedIndexes) {
+                    // 用户确认后的处理逻辑
+                    let updatedCount = 0;
+                    
+                    // 如果没有选中任何复选框且有多个匹配项，默认选择第一个
+                    if (selectedIndexes.length === 0 && matchedItems.length > 1) {
+                        selectedIndexes = [0];
+                    }
+                    
+                    // 如果只有一个匹配项，默认选择它
+                    if (matchedItems.length === 1 && selectedIndexes.length === 0) {
+                        // 对于单个匹配项，如果是多箱号则不默认选择任何项，让用户手动选择
+                        // 如果是单箱号则默认选择
+                        const containerNumbers = matchedItems[0].number.split('/');
+                        if (containerNumbers.length <= 1) {
+                            selectedIndexes = [0];
+                        }
+                    }
+                    
+                    // 更新所有选中的箱号状态
+                    selectedIndexes.forEach(indexObj => {
+                        // 检查是否是多箱号索引对象
+                        if (typeof indexObj === 'object' && indexObj.itemIndex !== undefined) {
+                            // 处理多箱号情况
+                            const { itemIndex, containerIndex } = indexObj;
+                            if (itemIndex >= 0 && itemIndex < matchedItems.length) {
+                                const selectedItem = matchedItems[itemIndex];
+                                const dataIndex = containerData.findIndex(item => item.number === selectedItem.number);
+                                
+                                if (dataIndex !== -1) {
+                                    const containerNumbers = selectedItem.number.split('/');
+                                    const statuses = containerData[dataIndex].status.split('/');
+                                    
+                                    // 确保状态数量与箱号数量一致
+                                    while (statuses.length < containerNumbers.length) {
+                                        statuses.push('未交');
+                                    }
+                                    
+                                    // 更新特定箱号的状态
+                                    if (containerIndex >= 0 && containerIndex < statuses.length) {
+                                        statuses[containerIndex] = '已交';
+                                        containerData[dataIndex].status = statuses.join('/');
+                                        updatedCount++;
+                                        
+                                        // 添加日志
+                                        addLog(`更新状态: ${containerNumbers[containerIndex]} -> 已交`, 'success');
+                                    }
+                                }
+                            }
+                        } else {
+                            // 处理单个箱号情况
+                            const index = typeof indexObj === 'object' ? indexObj.itemIndex : indexObj;
+                            if (index >= 0 && index < matchedItems.length) {
+                                const selectedItem = matchedItems[index];
+                                const itemIndex = containerData.findIndex(item => item.number === selectedItem.number);
+                                
+                                if (itemIndex !== -1) {
+                                    // 检查是否是多个箱号的情况
+                                    const containerNumbers = selectedItem.number.split('/');
+                                    if (containerNumbers.length > 1) {
+                                        // 对于多个箱号，更新所有箱号的状态
+                                        const statuses = containerData[itemIndex].status.split('/');
+                                        // 确保状态数量与箱号数量一致
+                                        while (statuses.length < containerNumbers.length) {
+                                            statuses.push('未交');
+                                        }
+                                        // 将所有状态都更新为"已交"
+                                        const newStatuses = statuses.map(status => '已交').join('/');
+                                        containerData[itemIndex].status = newStatuses;
+                                        updatedCount += containerNumbers.length;
+                                        
+                                        // 添加日志
+                                        containerNumbers.forEach(num => {
+                                            addLog(`更新状态: ${num} -> 已交`, 'success');
+                                        });
+                                    } else {
+                                        // 单个箱号的情况
+                                        containerData[itemIndex].status = '已交';
+                                        updatedCount++;
+                                        
+                                        // 添加日志
+                                        addLog(`更新状态: ${selectedItem.number} -> 已交`, 'success');
+                                    }
+                                }
+                            }
+                        }
+                    });
+                    
+                    if (updatedCount > 0) {
+                        // 保存到本地存储
+                        saveDataToLocalStorage();
+                        
+                        // 重新渲染表格
+                        renderTable();
+                        
+                        // 更新状态指示器
+                        statusIndicator.classList.remove('bg-red-500', 'bg-yellow-500');
+                        statusIndicator.classList.add('bg-green-500');
+                        statusText.textContent = `已更新 ${updatedCount} 车`;
+                        statusText.classList.remove('text-red-600', 'text-yellow-600');
+                        statusText.classList.add('text-green-600');
+                    }
+                    
+                    // 清空输入框
+                    containerInput.value = '';
+                    containerInput.focus();
+                    
+                    // 3秒后重置状态指示器
+                    setTimeout(() => {
+                        statusIndicator.classList.remove('bg-green-500', 'bg-red-500');
+                        statusText.textContent = '等待输入';
+                        statusText.classList.remove('text-green-600', 'text-red-600');
+                    }, 3000);
+                });
+            } else {
+                // 未找到匹配的箱号
+                statusIndicator.classList.remove('bg-green-500');
+                statusIndicator.classList.add('bg-red-500');
+                statusText.textContent = '未找到箱号';
+                statusText.classList.remove('text-green-600');
+                statusText.classList.add('text-red-600');
+                
+                // 添加日志
+                addLog(`未找到箱号: ${inputNumber}`, 'error');
+                
+                // 清空输入框
+                containerInput.value = '';
+                containerInput.focus();
+                
+                // 3秒后重置状态指示器
+                setTimeout(() => {
+                    statusIndicator.classList.remove('bg-green-500', 'bg-red-500');
+                    statusText.textContent = '等待输入';
+                    statusText.classList.remove('text-green-600', 'text-red-600');
+                }, 3000);
+            }
+        }
+        
+        // 更新统计信息
+        function updateStatistics() {
+            const totalCount = containerData.length;
+            let deliveredCount = 0;
+            let notDeliveredCount = 0;
+            
+            // 遍历所有箱号数据，统计已交和未交的数量
+            containerData.forEach(item => {
+                const containerNumbers = item.number.split('/');
+                const statuses = item.status.split('/');
+                
+                // 确保状态数量与箱号数量一致
+                while (statuses.length < containerNumbers.length) {
+                    statuses.push(statuses.length > 0 ? statuses[0] : '未交');
+                }
+                
+                // 统计每个箱号的状态
+                containerNumbers.forEach((num, i) => {
+                    const status = statuses[i] || '未交';
+                    if (status === '已交') {
+                        deliveredCount++;
+                    } else {
+                        notDeliveredCount++;
+                    }
+                });
+            });
+            
+            const totalContainerCount = deliveredCount + notDeliveredCount;
+            
+            // 更新DOM元素
+            document.getElementById('total-count').textContent = totalContainerCount;
+            document.getElementById('delivered-count').textContent = deliveredCount;
+            
+            // 更新未交箱数统计（如果存在相应的元素）
+            const notDeliveredElement = document.getElementById('not-delivered-count');
+            if (notDeliveredElement) {
+                notDeliveredElement.textContent = notDeliveredCount;
+            }
+        }
+        
+        // 添加日志
+        function addLog(message, type = 'info') {
+            const now = new Date();
+            const timeString = now.toLocaleTimeString();
+            
+            const logEntry = document.createElement('div');
+            logEntry.className = `text-sm mb-1 ${
+                type === 'success' ? 'text-green-600' : 
+                type === 'error' ? 'text-red-600' : 
+                type === 'warning' ? 'text-yellow-600' : 'text-gray-700'
+            }`;
+            logEntry.innerHTML = `<span class="text-gray-500">[${timeString}]</span> ${message}`;
+            
+            // 清空初始提示
+            if (logContainer.querySelector('.italic')) {
+                logContainer.innerHTML = '';
+            }
+            
+            // 添加到日志容器
+            logContainer.prepend(logEntry);
+            
+            // 限制日志条目数量
+            if (logContainer.children.length > 20) {
+                logContainer.lastChild.remove();
+            }
+        }
+        
+        // 保存数据到本地存储
+        function saveDataToLocalStorage() {
+            try {
+                localStorage.setItem('containerData', JSON.stringify(containerData));
+            } catch (error) {
+                console.error('Error saving data to localStorage:', error);
+                addLog('保存数据失败', 'error');
+            }
+        }
+        
+        // 从本地存储加载数据
+        function loadDataFromLocalStorage() {
+            try {
+                const savedData = localStorage.getItem('containerData');
+                if (savedData) {
+                    containerData = JSON.parse(savedData);
+                    addLog(`从本地存储加载 ${containerData.length} 车`);
+                }
+            } catch (error) {
+                console.error('Error loading data from localStorage:', error);
+                addLog('加载数据失败', 'error');
+                containerData = [];
+            }
+        }
+        
+        // 初始化应用
+        document.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
